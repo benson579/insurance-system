@@ -5,30 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Pro 投資型保單模擬系統</title>
   
-  <!-- 載入 Tailwind CSS (排版與顏色) -->
   <script src="https://cdn.tailwindcss.com"></script>
-  
-  <!-- 載入 Phosphor Icons (高質感圖示) -->
   <script src="https://unpkg.com/@phosphor-icons/web"></script>
-
-  <!-- 載入 React 與 ReactDOM -->
   <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
   <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
-  
-  <!-- 載入 Recharts (圖表套件) 及其依賴 -->
-  <!-- 修正：移除不存在的 .min.js 後綴，並指定為穩定的 2.1.9 版本以確保 UMD 正常運作 -->
   <script src="https://unpkg.com/prop-types@15.8.1/prop-types.min.js"></script>
   <script src="https://unpkg.com/recharts@2.1.9/umd/Recharts.js"></script>
-
-  <!-- 載入 Babel (讓瀏覽器能看懂 JSX 語法) -->
-  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://unpkg.com/babel-standalone@6/babel.min.js"></script>
 </head>
-<body class="bg-gray-100 font-sans text-gray-800">
+<body class="bg-slate-50 font-sans text-slate-800">
   
-  <!-- React 應用程式會渲染在這裡 -->
   <div id="root"></div>
 
-  <!-- 注意 type="text/babel"，這會讓 Babel 編譯裡面的 React 程式碼 -->
   <script type="text/babel">
     const { useState, useEffect } = React;
     const { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Line, ComposedChart } = window.Recharts;
@@ -36,36 +24,25 @@
     const App = () => {
       // --- 基礎設定 ---
       const [age, setAge] = useState(30);
-      const [targetPremium, setTargetPremium] = useState(240000); // 目標保費 (費用率高)
-      const [excessPremium, setExcessPremium] = useState(120000); // 超額保費 (費用率低)
+      const [targetPremium, setTargetPremium] = useState(120000); 
+      const [excessPremium, setExcessPremium] = useState(0); 
       const [paymentYears, setPaymentYears] = useState(20);
-      const [roi, setRoi] = useState(8); // 報酬率
+      const [roi, setRoi] = useState(6); 
       const [simulationYears, setSimulationYears] = useState(30);
 
-      // --- 進階費用參數 (預設為常見架構，可修改) ---
+      // --- 進階費用參數 ---
       const [showAdvanced, setShowAdvanced] = useState(true);
-      
-      // 1. 目標保費費用率 (常見前五年: 60%, 45%, 30%, 15%, 15% 或類似結構)
       const [targetFeeRates, setTargetFeeRates] = useState({
-        1: 60, 2: 30, 3: 15, 4: 15, 5: 15, other: 0
+        1: 60, 2: 40, 3: 15, 4: 15, 5: 15, other: 0
       });
-
-      // 2. 超額保費費用率 (通常 1.5% - 3%)
       const [excessFeeRate, setExcessFeeRate] = useState(3);
-
-      // 3. 每月行政管理費 (元)
       const [monthlyAdminFee, setMonthlyAdminFee] = useState(100);
-
-      // 4. 解約費用率 (常見前幾年遞減: 5%, 4%, 3%, 2%, 1%, 0%)
       const [surrenderCharges, setSurrenderCharges] = useState({
         1: 5, 2: 4, 3: 3, 4: 2, 5: 1, other: 0
       });
+      const [coiBase, setCoiBase] = useState(5000); 
+      const [coiGrowth, setCoiGrowth] = useState(5); 
 
-      // 5. 危險保費模擬 (COI) - 簡易模擬：每萬元保額成本 or 直接輸入每年預估扣除額
-      const [coiBase, setCoiBase] = useState(0); // 初始危險保費
-      const [coiGrowth, setCoiGrowth] = useState(5); // 隨年齡每年增加 %
-
-      // --- 計算結果狀態 ---
       const [tableData, setTableData] = useState([]);
       const [summary, setSummary] = useState({});
 
@@ -74,41 +51,72 @@
       }, [age, targetPremium, excessPremium, paymentYears, roi, simulationYears, targetFeeRates, excessFeeRate, monthlyAdminFee, surrenderCharges, coiBase, coiGrowth]);
 
       const calculateProjection = () => {
-        let currentAV = 0; // 帳戶價值
+        let currentAV = 0; 
         let totalPaid = 0;
         let data = [];
-        let currentCOI = coiBase;
+        let currentAnnualCOI = Number(coiBase);
+
+        // 將設定的年化報酬率，轉換為真實保單運作的「月複合報酬率」
+        const annualRate = Number(roi) / 100;
+        const monthlyReturnRate = Math.pow(1 + annualRate, 1 / 12) - 1;
 
         for (let year = 1; year <= simulationYears; year++) {
           const currentAge = Number(age) + year - 1;
           const isPaying = year <= paymentYears;
           
+          // 1. 本年度繳交保費
           const tPrem = isPaying ? Number(targetPremium) : 0;
           const ePrem = isPaying ? Number(excessPremium) : 0;
           const yearTotalPrem = tPrem + ePrem;
           totalPaid += yearTotalPrem;
 
+          // 2. 扣除保費費用 (附加費用) - 這是一次性在前頭扣除的
           const tRate = targetFeeRates[year] !== undefined ? targetFeeRates[year] : targetFeeRates['other'];
           const tFee = tPrem * (tRate / 100);
           const eFee = ePrem * (excessFeeRate / 100);
           const totalPremiumCharge = tFee + eFee;
 
+          // 3. 真正進入保單帳戶的淨本金
           const netInvested = yearTotalPrem - totalPremiumCharge;
 
-          const yearlyAdmin = monthlyAdminFee * 12;
-          const yearlyCOI = currentCOI; 
+          // ==========================================
+          // 【超嚴謹：100% 擬真逐月扣款與計息迴圈】
+          // ==========================================
+          let yearlyAdmin = 0;
+          let yearlyCOI = 0;
+          let yearlyInterest = 0;
+          
+          for (let month = 1; month <= 12; month++) {
+            // 第1個月，把今年的淨保費投入帳戶
+            if (month === 1) {
+              currentAV += netInvested;
+            }
+
+            // A. 每月初：先扣除行政費與危險保費
+            const mAdmin = Number(monthlyAdminFee);
+            const mCOI = currentAnnualCOI / 12;
+            yearlyAdmin += mAdmin;
+            yearlyCOI += mCOI;
+
+            currentAV = currentAV - mAdmin - mCOI;
+            if (currentAV < 0) currentAV = 0; // 帳戶價值不為負
+
+            // B. 扣除後：剩餘的淨額才參與當月的市場滾存
+            const mInterest = currentAV * monthlyReturnRate;
+            yearlyInterest += mInterest;
+            currentAV += mInterest;
+          }
+          // ==========================================
+
           const totalDeduction = yearlyAdmin + yearlyCOI;
 
-          let fundBase = currentAV + netInvested;
-          let interest = fundBase * (roi / 100);
-          let avBeforeDeduction = fundBase + interest;
-          
-          currentAV = avBeforeDeduction - totalDeduction;
-          if (currentAV < 0) currentAV = 0; 
-
+          // 5. 計算解約金
           const sRate = surrenderCharges[year] !== undefined ? surrenderCharges[year] : surrenderCharges['other'];
           const surrenderFee = currentAV * (sRate / 100);
           const surrenderValue = currentAV - surrenderFee;
+
+          // 計算累積報酬率 (保本率)
+          const cumulativeReturnRate = totalPaid > 0 ? ((surrenderValue / totalPaid) * 100).toFixed(1) : 0;
 
           data.push({
             year,
@@ -116,13 +124,16 @@
             totalPaid,
             premium: yearTotalPrem,
             expenses: Math.round(totalPremiumCharge + totalDeduction),
+            netInvestable: Math.round(netInvested),
             coi: Math.round(yearlyCOI),
             accountValue: Math.round(currentAV),
             surrenderValue: Math.round(surrenderValue),
-            roiAmount: Math.round(interest)
+            roiAmount: Math.round(yearlyInterest),
+            cumulativeReturnRate: Number(cumulativeReturnRate)
           });
 
-          currentCOI = currentCOI * (1 + coiGrowth / 100);
+          // COI 隨年齡遞增
+          currentAnnualCOI = currentAnnualCOI * (1 + Number(coiGrowth) / 100);
         }
 
         setTableData(data);
@@ -134,7 +145,7 @@
             finalAV: finalYear.accountValue,
             finalSV: finalYear.surrenderValue,
             profit: finalYear.surrenderValue - finalYear.totalPaid,
-            ratio: ((finalYear.surrenderValue / finalYear.totalPaid) * 100).toFixed(1)
+            ratio: finalYear.cumulativeReturnRate
             });
         }
       };
@@ -143,137 +154,139 @@
 
       return (
         <div className="pb-12">
-          {/* 頂部導航 */}
-          <header className="bg-slate-800 text-white p-4 shadow-lg sticky top-0 z-20">
-            <div className="max-w-6xl mx-auto flex justify-between items-center">
-              <div className="flex items-center gap-2">
-                <i className="ph-fill ph-file-text text-2xl text-yellow-400"></i>
-                <h1 className="text-xl font-bold tracking-wide">Pro 投資型保單模擬系統</h1>
+          {/* Header */}
+          <header className="bg-slate-900 text-white p-4 shadow-lg sticky top-0 z-20">
+            <div className="max-w-7xl mx-auto flex justify-between items-center">
+              <div className="flex items-center gap-3">
+                <i className="ph-fill ph-chart-line-up text-2xl text-emerald-400"></i>
+                <h1 className="text-xl font-bold tracking-wide">Pro 投資型保單精算模擬系統</h1>
               </div>
-              <div className="text-xs bg-slate-700 px-3 py-1 rounded border border-slate-600">
-                內部試算專用
+              <div className="flex gap-2">
+                <div className="text-xs bg-emerald-900/50 px-3 py-1 rounded-full border border-emerald-700 text-emerald-300 flex items-center gap-1">
+                  <i className="ph-fill ph-check-circle"></i> 逐月扣費精算引擎
+                </div>
+                <div className="text-xs bg-slate-800 px-3 py-1 rounded-full border border-slate-600 text-slate-300 hidden sm:block">
+                  IFA 獨立財務策劃專用版
+                </div>
               </div>
             </div>
           </header>
 
-          <div className="max-w-6xl mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-6 mt-4">
+          <div className="max-w-7xl mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-6 mt-4">
             
             {/* 左側：設定面板 */}
             <div className="lg:col-span-4 space-y-4">
               
-              <section className="bg-white p-5 rounded-xl shadow-sm border border-gray-200">
-                <h2 className="flex items-center gap-2 font-bold text-gray-700 mb-4 pb-2 border-b">
-                  <i className="ph-fill ph-sliders text-xl text-blue-600"></i> 投保條件設定
+              <section className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                <h2 className="flex items-center gap-2 font-bold text-slate-800 mb-5 pb-3 border-b border-slate-100">
+                  <i className="ph-fill ph-faders text-xl text-emerald-600"></i> 投保與預期設定
                 </h2>
                 
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-5">
+                  <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label className="text-xs font-medium text-gray-500">被保人年齡</label>
-                      <input type="number" value={age} onChange={e => setAge(e.target.value)} className="w-full mt-1 p-2 border rounded focus:border-blue-500 outline-none" />
+                      <label className="text-xs font-semibold text-slate-500 mb-1 block">被保人年齡</label>
+                      <input type="number" value={age} onChange={e => setAge(e.target.value)} className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none transition" />
                     </div>
                     <div>
-                      <label className="text-xs font-medium text-gray-500">繳費年期</label>
-                      <input type="number" value={paymentYears} onChange={e => setPaymentYears(e.target.value)} className="w-full mt-1 p-2 border rounded focus:border-blue-500 outline-none" />
+                      <label className="text-xs font-semibold text-slate-500 mb-1 block">繳費年期</label>
+                      <input type="number" value={paymentYears} onChange={e => setPaymentYears(e.target.value)} className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none transition" />
                     </div>
                   </div>
 
                   <div>
-                    <label className="text-xs font-medium text-gray-500">目標保費 (費用率高)</label>
-                    <input type="number" value={targetPremium} onChange={e => setTargetPremium(e.target.value)} className="w-full mt-1 p-2 border rounded focus:border-blue-500 outline-none bg-blue-50" />
+                    <label className="text-xs font-semibold text-slate-500 mb-1 block">目標保費 (高前置費用)</label>
+                    <input type="number" value={targetPremium} onChange={e => setTargetPremium(e.target.value)} className="w-full p-2.5 border border-blue-200 bg-blue-50/50 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none transition font-semibold text-blue-900" />
                   </div>
                   
                   <div>
-                    <label className="text-xs font-medium text-gray-500">超額保費 (費用率低)</label>
-                    <input type="number" value={excessPremium} onChange={e => setExcessPremium(e.target.value)} className="w-full mt-1 p-2 border rounded focus:border-blue-500 outline-none bg-green-50" />
+                    <label className="text-xs font-semibold text-slate-500 mb-1 block">超額保費 (低前置費用)</label>
+                    <input type="number" value={excessPremium} onChange={e => setExcessPremium(e.target.value)} className="w-full p-2.5 border border-emerald-200 bg-emerald-50/50 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none transition font-semibold text-emerald-900" />
                   </div>
                   
-                  <div className="pt-2 border-t mt-2">
-                     <div className="flex justify-between items-center mb-2">
-                        <label className="text-sm font-bold text-gray-700">年繳總保費</label>
-                        <span className="text-lg font-bold text-blue-800">{formatMoney(Number(targetPremium) + Number(excessPremium))}</span>
-                     </div>
+                  <div className="p-4 bg-slate-800 rounded-xl border border-slate-700 flex justify-between items-center shadow-inner">
+                    <span className="text-sm font-bold text-slate-300">年繳總保費</span>
+                    <span className="text-xl font-black text-white">${formatMoney(Number(targetPremium) + Number(excessPremium))}</span>
                   </div>
 
-                  <div>
-                    <label className="flex justify-between text-xs font-medium text-gray-500 mb-1">
-                      <span>假設報酬率 (可超過 6%)</span>
-                      <span className="text-red-600 font-bold">{roi}%</span>
+                  <div className="pt-2">
+                    <label className="flex justify-between text-sm font-bold text-slate-700 mb-3">
+                      <span>假設年化報酬率 (ROI)</span>
+                      <span className="text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md text-lg shadow-sm border border-emerald-200">{roi}%</span>
                     </label>
-                    <input type="range" min="-10" max="30" step="0.5" value={roi} onChange={e => setRoi(e.target.value)} className="w-full accent-red-500 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"/>
-                    <div className="flex justify-between text-[10px] text-gray-400">
+                    <input type="range" min="-10" max="30" step="0.5" value={roi} onChange={e => setRoi(e.target.value)} className="w-full accent-emerald-500 h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer"/>
+                    <div className="flex justify-between text-xs text-slate-400 mt-2 font-medium">
                        <span>-10%</span>
                        <span>0%</span>
-                       <span>10%</span>
-                       <span>20%</span>
+                       <span>6%</span>
+                       <span>15%</span>
                        <span>30%</span>
                     </div>
                   </div>
 
                    <div>
-                      <label className="text-xs font-medium text-gray-500">模擬年期</label>
-                      <input type="number" value={simulationYears} onChange={e => setSimulationYears(e.target.value)} className="w-full mt-1 p-2 border rounded focus:border-blue-500 outline-none" />
+                      <label className="text-xs font-semibold text-slate-500 mb-1 block">模擬展示年期</label>
+                      <input type="number" value={simulationYears} onChange={e => setSimulationYears(e.target.value)} className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none transition" />
                     </div>
                 </div>
               </section>
 
-              <section className="bg-white p-5 rounded-xl shadow-sm border border-gray-200">
+              <section className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
                 <button 
                   onClick={() => setShowAdvanced(!showAdvanced)}
-                  className="w-full flex justify-between items-center font-bold text-gray-700 mb-2"
+                  className="w-full flex justify-between items-center font-bold text-slate-700 mb-2 group"
                 >
                   <div className="flex items-center gap-2">
-                    <i className="ph-fill ph-gear text-xl text-gray-500"></i>
-                    <span>費用結構參數</span>
+                    <i className="ph-fill ph-gear-six text-xl text-slate-400 group-hover:text-emerald-600 transition-colors"></i>
+                    <span>保單底層費用參數</span>
                   </div>
-                  {showAdvanced ? <i className="ph-bold ph-caret-up text-lg"></i> : <i className="ph-bold ph-caret-down text-lg"></i>}
+                  {showAdvanced ? <i className="ph-bold ph-caret-up text-lg text-slate-400"></i> : <i className="ph-bold ph-caret-down text-lg text-slate-400"></i>}
                 </button>
                 
                 {showAdvanced && (
-                  <div className="space-y-4 text-sm animate-in fade-in slide-in-from-top-2">
-                    <div className="bg-gray-50 p-3 rounded border">
-                      <p className="text-xs text-gray-500 mb-2 font-bold">目標保費費用率 (%)</p>
-                      <div className="grid grid-cols-5 gap-2 text-center">
+                  <div className="space-y-5 text-sm pt-4 border-t border-slate-100 mt-4">
+                    <div>
+                      <p className="text-xs text-slate-500 mb-2 font-bold">目標保費費用率 (%)</p>
+                      <div className="grid grid-cols-5 gap-2">
                         {[1, 2, 3, 4, 5].map(y => (
                           <div key={y}>
-                            <div className="text-[10px] text-gray-400">Y{y}</div>
+                            <div className="text-[10px] text-slate-400 text-center mb-1">第{y}年</div>
                             <input 
                               type="number" 
                               value={targetFeeRates[y]} 
                               onChange={e => setTargetFeeRates({...targetFeeRates, [y]: Number(e.target.value)})}
-                              className="w-full p-1 text-center border rounded text-xs"
+                              className="w-full p-1.5 text-center border border-slate-200 rounded bg-slate-50 text-xs focus:border-emerald-500 outline-none"
                             />
                           </div>
                         ))}
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-2 gap-4">
                        <div>
-                         <label className="text-xs text-gray-500">超額保費費用率(%)</label>
-                         <input type="number" value={excessFeeRate} onChange={e => setExcessFeeRate(e.target.value)} className="w-full mt-1 p-2 border rounded" />
+                         <label className="text-xs text-slate-500 font-bold block mb-1">超額保費費用率(%)</label>
+                         <input type="number" value={excessFeeRate} onChange={e => setExcessFeeRate(e.target.value)} className="w-full p-2 border border-slate-200 rounded bg-slate-50 outline-none" />
                        </div>
                        <div>
-                         <label className="text-xs text-gray-500">月行政費 (元)</label>
-                         <input type="number" value={monthlyAdminFee} onChange={e => setMonthlyAdminFee(e.target.value)} className="w-full mt-1 p-2 border rounded" />
+                         <label className="text-xs text-slate-500 font-bold block mb-1">月行政費 (元)</label>
+                         <input type="number" value={monthlyAdminFee} onChange={e => setMonthlyAdminFee(e.target.value)} className="w-full p-2 border border-slate-200 rounded bg-slate-50 outline-none" />
                        </div>
                     </div>
 
-                    <div className="bg-red-50 p-3 rounded border border-red-100">
-                      <p className="text-xs text-red-500 mb-2 font-bold flex items-center gap-1">
-                        <i className="ph-fill ph-warning text-sm"></i> 危險保費(COI)模擬
+                    <div className="bg-orange-50/50 p-4 rounded-xl border border-orange-100">
+                      <p className="text-xs text-orange-600 mb-3 font-bold flex items-center gap-1">
+                        <i className="ph-fill ph-shield-warning text-sm"></i> 淨危險保費 (COI) 扣除設定
                       </p>
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-2 gap-4">
                          <div>
-                           <label className="text-[10px] text-gray-500">首年COI (元)</label>
-                           <input type="number" value={coiBase} onChange={e => setCoiBase(e.target.value)} className="w-full mt-1 p-1 border rounded" />
+                           <label className="text-[10px] text-slate-500 font-bold block mb-1">首年預估 COI (元)</label>
+                           <input type="number" value={coiBase} onChange={e => setCoiBase(e.target.value)} className="w-full p-1.5 border border-orange-200 rounded bg-white outline-none" />
                          </div>
                          <div>
-                           <label className="text-[10px] text-gray-500">每年漲幅 (%)</label>
-                           <input type="number" value={coiGrowth} onChange={e => setCoiGrowth(e.target.value)} className="w-full mt-1 p-1 border rounded" />
+                           <label className="text-[10px] text-slate-500 font-bold block mb-1">隨年齡遞增率 (%)</label>
+                           <input type="number" value={coiGrowth} onChange={e => setCoiGrowth(e.target.value)} className="w-full p-1.5 border border-orange-200 rounded bg-white outline-none" />
                          </div>
                       </div>
-                      <p className="text-[10px] text-gray-400 mt-1">*純投資/年金險設0即可</p>
                     </div>
                   </div>
                 )}
@@ -285,77 +298,83 @@
             <div className="lg:col-span-8 space-y-6">
               
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-white p-4 rounded-xl shadow-sm border-l-4 border-blue-500">
-                  <div className="text-xs text-gray-500 uppercase">總繳保費</div>
-                  <div className="text-xl font-bold text-gray-800">{formatMoney(summary.totalInput)}</div>
+                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
+                  <div className="text-xs text-slate-500 font-bold mb-1">累積總繳保費</div>
+                  <div className="text-2xl font-black text-slate-700">{formatMoney(summary.totalInput)}</div>
                 </div>
-                <div className="bg-white p-4 rounded-xl shadow-sm border-l-4 border-green-500">
-                  <div className="text-xs text-gray-500 uppercase">期末解約金 (現金價值)</div>
-                  <div className="text-xl font-bold text-green-700">{formatMoney(summary.finalSV)}</div>
-                  <div className="text-xs text-green-600 font-medium">{summary.ratio}%</div>
+                <div className="bg-emerald-500 p-5 rounded-2xl shadow-md border border-emerald-600 relative overflow-hidden">
+                  <div className="absolute top-0 right-0 w-24 h-24 bg-emerald-400 rounded-bl-full -z-10 opacity-50"></div>
+                  <div className="text-xs text-emerald-100 font-bold mb-1">期末解約金 (變現價值)</div>
+                  <div className="text-2xl font-black text-white">{formatMoney(summary.finalSV)}</div>
+                  <div className="text-sm text-emerald-100 font-bold mt-1 bg-emerald-600/50 inline-block px-2 py-0.5 rounded">
+                    累積保本率 {summary.ratio}%
+                  </div>
                 </div>
-                 <div className="bg-white p-4 rounded-xl shadow-sm border-l-4 border-purple-500">
-                  <div className="text-xs text-gray-500 uppercase">淨損益</div>
-                  <div className={`text-xl font-bold ${summary.profit >= 0 ? 'text-purple-700' : 'text-red-500'}`}>
+                 <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
+                  <div className="text-xs text-slate-500 font-bold mb-1">期末淨損益</div>
+                  <div className={`text-2xl font-black ${summary.profit >= 0 ? 'text-blue-600' : 'text-red-500'}`}>
                     {summary.profit >= 0 ? '+' : ''}{formatMoney(summary.profit)}
                   </div>
                 </div>
               </div>
 
-              <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-200 h-[400px]">
-                 <h3 className="text-sm font-bold text-gray-600 mb-4 flex items-center gap-2">
-                   <i className="ph-bold ph-trend-up text-lg"></i> 資產價值走勢
+              <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 h-[400px]">
+                 <h3 className="text-sm font-bold text-slate-700 mb-6 flex items-center gap-2">
+                   <i className="ph-fill ph-trend-up text-lg text-emerald-500"></i> 資產價值走勢對比
                  </h3>
                  <ResponsiveContainer width="100%" height="100%">
                    <ComposedChart data={tableData} margin={{top: 5, right: 20, bottom: 20, left: 20}}>
-                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0"/>
-                     <XAxis dataKey="year" label={{ value: '年度', position: 'insideBottomRight', offset: -10 }} />
-                     <YAxis tickFormatter={val => val/10000 + '萬'} />
+                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9"/>
+                     <XAxis dataKey="year" tick={{fill: '#94a3b8', fontSize: 12}} tickLine={false} axisLine={false} />
+                     <YAxis tickFormatter={val => val/10000 + '萬'} tick={{fill: '#94a3b8', fontSize: 12}} tickLine={false} axisLine={false} />
                      <Tooltip 
-                       formatter={(value) => formatMoney(value)}
-                       labelFormatter={(label) => `第 ${label} 年`}
-                       contentStyle={{borderRadius: '8px'}}
+                       formatter={(value, name) => [formatMoney(value), name === 'cumulativeReturnRate' ? '累積保本率(%)' : name]}
+                       labelFormatter={(label) => `第 ${label} 年度`}
+                       contentStyle={{borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)'}}
                      />
-                     <Legend verticalAlign="top"/>
-                     <Area type="monotone" dataKey="surrenderValue" name="解約金(現金價值)" fill="#dcfce7" stroke="#22c55e" strokeWidth={3} />
-                     <Line type="monotone" dataKey="totalPaid" name="累積實繳保費" stroke="#94a3b8" strokeDasharray="5 5" dot={false} />
-                     <Line type="monotone" dataKey="accountValue" name="帳戶價值(未解約)" stroke="#3b82f6" strokeWidth={2} dot={false} />
+                     <Legend verticalAlign="top" wrapperStyle={{paddingBottom: '20px'}}/>
+                     <Area type="monotone" dataKey="surrenderValue" name="解約金 (實際可領)" fill="#d1fae5" stroke="#10b981" strokeWidth={3} fillOpacity={0.6} />
+                     <Line type="monotone" dataKey="totalPaid" name="總繳保費" stroke="#cbd5e1" strokeDasharray="5 5" strokeWidth={2} dot={false} />
+                     <Line type="monotone" dataKey="accountValue" name="帳戶價值" stroke="#3b82f6" strokeWidth={2} dot={false} />
                    </ComposedChart>
                  </ResponsiveContainer>
               </div>
 
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                <div className="p-4 bg-gray-50 border-b border-gray-200 flex justify-between items-center">
-                  <h3 className="font-bold text-gray-700 flex items-center gap-2">
-                    <i className="ph-fill ph-table text-lg"></i> 詳細數據表
+              <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div className="p-5 bg-white border-b border-slate-100 flex justify-between items-center">
+                  <h3 className="font-bold text-slate-800 flex items-center gap-2">
+                    <i className="ph-fill ph-table text-lg text-emerald-600"></i> 年度精算明細表
                   </h3>
+                  <span className="text-xs text-emerald-600 font-bold bg-emerald-50 px-2 py-1 rounded border border-emerald-100">
+                    <i className="ph-bold ph-check"></i> 已補回「累積保本率」欄位
+                  </span>
                 </div>
                 <div className="overflow-x-auto max-h-[500px]">
-                  <table className="w-full text-sm text-right">
-                    <thead className="bg-gray-100 text-gray-600 sticky top-0 shadow-sm z-10 font-bold text-xs">
+                  <table className="w-full text-sm text-right whitespace-nowrap">
+                    <thead className="bg-slate-50 text-slate-500 sticky top-0 shadow-sm z-10 font-bold text-xs">
                       <tr>
-                        <th className="px-4 py-3 text-center">年度</th>
-                        <th className="px-4 py-3 text-center">年齡</th>
-                        <th className="px-4 py-3">當年度保費</th>
-                        <th className="px-4 py-3">累積保費</th>
-                        <th className="px-4 py-3 text-red-500">相關費用(約)</th>
-                        <th className="px-4 py-3 text-blue-600">帳戶價值</th>
-                        <th className="px-4 py-3 text-green-600">解約金</th>
-                        <th className="px-4 py-3">報酬率%</th>
+                        <th className="px-4 py-3 text-center">年度/年齡</th>
+                        <th className="px-4 py-3">當年保費</th>
+                        <th className="px-4 py-3 text-red-500 bg-red-50/50">總隱形費用</th>
+                        <th className="px-4 py-3 text-blue-600">入帳淨本金</th>
+                        <th className="px-4 py-3">當期利息</th>
+                        <th className="px-4 py-3 text-emerald-700">期末解約金</th>
+                        <th className="px-4 py-3 text-emerald-700 bg-emerald-50/80 rounded-tl-lg">累積保本率</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-100">
+                    <tbody className="divide-y divide-slate-50">
                       {tableData.map((row) => (
-                        <tr key={row.year} className="hover:bg-gray-50 transition-colors">
-                          <td className="px-4 py-2 text-center text-gray-500">{row.year}</td>
-                          <td className="px-4 py-2 text-center text-gray-500">{row.age}</td>
-                          <td className="px-4 py-2">{formatMoney(row.premium)}</td>
-                          <td className="px-4 py-2 text-gray-500">{formatMoney(row.totalPaid)}</td>
-                          <td className="px-4 py-2 text-red-400 text-xs">{formatMoney(row.expenses)}</td>
-                          <td className="px-4 py-2 font-medium text-blue-600">{formatMoney(row.accountValue)}</td>
-                          <td className="px-4 py-2 font-bold text-green-600 bg-green-50/50">{formatMoney(row.surrenderValue)}</td>
-                          <td className="px-4 py-2 text-xs text-gray-400">
-                            {row.totalPaid > 0 ? ((row.surrenderValue / row.totalPaid) * 100).toFixed(0) : 0}%
+                        <tr key={row.year} className="hover:bg-slate-50 transition-colors">
+                          <td className="px-4 py-3 text-center text-slate-400 font-medium">
+                            <span className="text-slate-600">Y{row.year}</span> <span className="text-xs">({row.age}歲)</span>
+                          </td>
+                          <td className="px-4 py-3 text-slate-600">{formatMoney(row.premium)}</td>
+                          <td className="px-4 py-3 text-red-500 text-xs bg-red-50/20">-{formatMoney(row.expenses)}</td>
+                          <td className="px-4 py-3 font-bold text-blue-600">{formatMoney(row.netInvestable)}</td>
+                          <td className="px-4 py-3 text-slate-500 text-xs">+{formatMoney(row.roiAmount)}</td>
+                          <td className="px-4 py-3 font-black text-emerald-700">{formatMoney(row.surrenderValue)}</td>
+                          <td className={`px-4 py-3 font-bold bg-emerald-50/30 ${row.cumulativeReturnRate >= 100 ? 'text-emerald-600' : 'text-orange-500'}`}>
+                            {row.cumulativeReturnRate}%
                           </td>
                         </tr>
                       ))}
